@@ -63,7 +63,10 @@ fn test_escrowed_usdc_task_with_multi_oracle_quorum() {
         &oracle1,
         &user1,
         &task_id,
-        &String::from_str(&e, "bafybeigdyrzt5sfp7udm7hu76uh7y26nf3efuylqabf3oclgtqy55fbzdi"),
+        &String::from_str(
+            &e,
+            "bafybeigdyrzt5sfp7udm7hu76uh7y26nf3efuylqabf3oclgtqy55fbzdi",
+        ),
     );
     engine_client.attest_proof(&oracle1, &user1, &task_id, &500);
     assert_eq!(engine_client.attestation_count(&task_id, &user1), 1);

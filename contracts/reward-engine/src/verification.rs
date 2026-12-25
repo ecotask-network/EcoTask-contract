@@ -827,13 +827,7 @@ impl RewardEngine {
     /// Records an oracle attestation for a pending proof. Once the attestation
     /// count reaches `approval_quorum`, the proof is automatically approved and
     /// paid out (from task escrow if funded, or via token mint otherwise).
-    pub fn attest_proof(
-        e: Env,
-        oracle: Address,
-        user: Address,
-        task_id: u64,
-        reward_amount: i128,
-    ) {
+    pub fn attest_proof(e: Env, oracle: Address, user: Address, task_id: u64, reward_amount: i128) {
         storage::extend_instance_ttl(&e);
         require_not_paused(&e);
         oracle.require_auth();

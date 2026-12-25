@@ -101,8 +101,8 @@ pub struct EscrowRefundedEvent {
 fn refund_remaining_escrow(e: &Env, task: &Task) {
     let remaining = storage::read_task_escrow(e, task.id);
     if remaining > 0 {
-        let token_addr = storage::read_escrow_token(e)
-            .expect("registry: escrow token not configured");
+        let token_addr =
+            storage::read_escrow_token(e).expect("registry: escrow token not configured");
         storage::write_task_escrow(e, task.id, 0);
         let client = token::Client::new(e, &token_addr);
         client.transfer(&e.current_contract_address(), &task.creator, &remaining);
@@ -848,7 +848,7 @@ impl RegistryContract {
             .expect("registry: escrow overflow");
 
         let client = token::Client::new(&e, &token_addr);
-        client.transfer(&creator, &e.current_contract_address(), &total_escrow);
+        client.transfer(&creator, e.current_contract_address(), &total_escrow);
 
         let task_id = storage::next_task_id(&e);
         let task = Task {

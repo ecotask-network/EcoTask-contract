@@ -829,7 +829,9 @@ pub fn extend_instance_ttl(e: &Env) {
 }
 
 pub fn write_approval_quorum(e: &Env, quorum: u32) {
-    e.storage().instance().set(&DataKey::ApprovalQuorum, &quorum);
+    e.storage()
+        .instance()
+        .set(&DataKey::ApprovalQuorum, &quorum);
 }
 
 pub fn read_approval_quorum(e: &Env) -> u32 {
