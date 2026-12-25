@@ -474,6 +474,14 @@ Integration tests in `tests/reward_integration_test.rs` deploy all three contrac
 
 ## Deployment
 
+### Live Testnet Contracts (`Test SDF Network ; September 2015`)
+
+| Contract | Testnet Contract ID |
+|----------|---------------------|
+| `eco-token` | `CARM7DGC5IUL75YKM4DTAVOE43RNAA6U4GSKJADUHP2HNYDW4TXODCNA` |
+| `task-registry` | `CA5WMPAUBXFLS2PUGEBJGLUY6POKWFD2SKJR36BL7IBNEI7SBVFTZALQ` |
+| `reward-engine` | `CB5MTYYTNLHFU2V65CRRNWWL2HU5PV2KXYZ3VV4IE3EJP5XG6KWAG5JF` |
+
 ### Prerequisites
 
 - A Stellar testnet or mainnet account with sufficient XLM for contract storage
@@ -588,7 +596,7 @@ Please see [SECURITY.md](./SECURITY.md) for responsible disclosure instructions.
 | **Phase 1** | [Core contracts (token, registry, reward engine)](./CHANGELOG.md#010-alpha---2026-08-17) | Done |
 | **Phase 2** | [Token minter role, reward guards, emergency pause, admin governance](./CHANGELOG.md#010-alpha---2026-08-17) | Done |
 | **Phase 3** | Formal security audit | Upcoming |
-| **Phase 4** | Testnet deployment + backend integration | Upcoming |
+| **Phase 4** | Testnet deployment + backend integration | Done (Testnet) |
 | **Phase 5** | Bug bounty programme launch | Planned |
 | **Phase 6** | Mainnet launch | Planned |
 | **Phase 7** | DAO governance contract | Planned |
