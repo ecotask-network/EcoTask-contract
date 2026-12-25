@@ -117,6 +117,18 @@ pub struct AdminProposedEvent {
 
 #[contractevent]
 #[derive(Clone, Debug, Eq, PartialEq)]
+pub struct ProofAttestedEvent {
+    #[topic]
+    pub oracle: Address,
+    #[topic]
+    pub user: Address,
+    pub task_id: u64,
+    pub count: u32,
+    pub quorum: u32,
+}
+
+#[contractevent]
+#[derive(Clone, Debug, Eq, PartialEq)]
 pub struct AdminAcceptedEvent {
     #[topic]
     pub new_admin: Address,
@@ -309,6 +321,12 @@ fn approve_and_pay(
     // Cross-contract calls first — see the doc comment above for why the
     // local state mutations are deferred until both have succeeded.
     let registry_id = storage::read_registry(e);
+    let escrow_bal: i128 = e.invoke_contract(
+        &registry_id,
+        &Symbol::new(e, "escrow_balance"),
+        vec![e, task_id.into_val(e)],
+    );
+
     e.invoke_contract::<Val>(
         &registry_id,
         &Symbol::new(e, "complete_task"),
@@ -320,12 +338,26 @@ fn approve_and_pay(
         ],
     );
 
-    let token_id = storage::read_token(e);
-    e.invoke_contract::<Val>(
-        &token_id,
-        &Symbol::new(e, "mint"),
-        vec![&e, user.clone().into_val(e), reward_amount.into_val(e)],
-    );
+    if escrow_bal > 0 {
+        e.invoke_contract::<Val>(
+            &registry_id,
+            &Symbol::new(e, "release_escrow"),
+            vec![
+                &e,
+                e.current_contract_address().into_val(e),
+                task_id.into_val(e),
+                user.clone().into_val(e),
+                reward_amount.into_val(e),
+            ],
+        );
+    } else {
+        let token_id = storage::read_token(e);
+        e.invoke_contract::<Val>(
+            &token_id,
+            &Symbol::new(e, "mint"),
+            vec![&e, user.clone().into_val(e), reward_amount.into_val(e)],
+        );
+    }
 
     // Both external calls succeeded: now record the payout locally.
     verification.status = VerificationStatus::Approved;
@@ -738,6 +770,10 @@ impl RewardEngine {
         oracle.require_auth();
         require_oracle(&e, &oracle);
 
+        if storage::read_approval_quorum(&e) > 1 {
+            panic!("engine: quorum > 1 requires attest_proof");
+        }
+
         let mut verification = match storage::read_verification(&e, task_id, &user) {
             Some(v) => v,
             None => panic!("engine: verification not found"),
@@ -762,6 +798,80 @@ impl RewardEngine {
             amount: reward_amount,
         }
         .publish(&e);
+    }
+
+    /// Sets the number of distinct registered oracle attestations required
+    /// before `attest_proof` triggers payout. Defaults to 1.
+    pub fn set_approval_quorum(e: Env, caller: Address, quorum: u32) {
+        storage::extend_instance_ttl(&e);
+        caller.require_auth();
+        require_admin(&e, &caller);
+        if quorum == 0 {
+            panic!("engine: quorum must be at least 1");
+        }
+        storage::write_approval_quorum(&e, quorum);
+    }
+
+    /// Returns the configured approval quorum (defaults to 1).
+    pub fn approval_quorum(e: Env) -> u32 {
+        storage::extend_instance_ttl(&e);
+        storage::read_approval_quorum(&e)
+    }
+
+    /// Returns the current number of oracle attestations for `(task_id, user)`.
+    pub fn attestation_count(e: Env, task_id: u64, user: Address) -> u32 {
+        storage::extend_instance_ttl(&e);
+        storage::read_attestation_count(&e, task_id, &user)
+    }
+
+    /// Records an oracle attestation for a pending proof. Once the attestation
+    /// count reaches `approval_quorum`, the proof is automatically approved and
+    /// paid out (from task escrow if funded, or via token mint otherwise).
+    pub fn attest_proof(
+        e: Env,
+        oracle: Address,
+        user: Address,
+        task_id: u64,
+        reward_amount: i128,
+    ) {
+        storage::extend_instance_ttl(&e);
+        require_not_paused(&e);
+        oracle.require_auth();
+        require_oracle(&e, &oracle);
+
+        let mut verification = match storage::read_verification(&e, task_id, &user) {
+            Some(v) => v,
+            None => panic!("engine: verification not found"),
+        };
+        if verification.status != VerificationStatus::Pending {
+            panic!("engine: verification is not pending");
+        }
+        if storage::has_attested(&e, task_id, &user, &oracle) {
+            panic!("engine: oracle already attested");
+        }
+
+        let count = storage::record_attestation(&e, task_id, &user, &oracle);
+        let quorum = storage::read_approval_quorum(&e);
+
+        ProofAttestedEvent {
+            oracle: oracle.clone(),
+            user: user.clone(),
+            task_id,
+            count,
+            quorum,
+        }
+        .publish(&e);
+
+        if count >= quorum {
+            approve_and_pay(&e, &user, task_id, reward_amount, &mut verification);
+            RewardPaidEvent {
+                oracle,
+                user,
+                task_id,
+                amount: reward_amount,
+            }
+            .publish(&e);
+        }
     }
 
     /// Rejects a proof without payout.
@@ -791,6 +901,10 @@ impl RewardEngine {
         require_not_paused(&e);
         oracle.require_auth();
         require_oracle(&e, &oracle);
+
+        if storage::read_approval_quorum(&e) > 1 {
+            panic!("engine: quorum > 1 requires attest_proof");
+        }
 
         let mut verification = match storage::read_verification(&e, task_id, &user) {
             Some(v) => v,

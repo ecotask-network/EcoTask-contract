@@ -1,6 +1,6 @@
 use crate::{access, storage};
 pub use ecotask_types::{Task, TaskStatus};
-use soroban_sdk::{contract, contractevent, contractimpl, Address, BytesN, Env, String};
+use soroban_sdk::{contract, contractevent, contractimpl, token, Address, BytesN, Env, String};
 
 #[contractevent]
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -69,6 +69,50 @@ pub struct AdminProposedEvent {
 pub struct AdminAcceptedEvent {
     #[topic]
     pub new_admin: Address,
+}
+
+#[contractevent]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct EscrowDepositedEvent {
+    #[topic]
+    pub creator: Address,
+    pub task_id: u64,
+    pub amount: i128,
+}
+
+#[contractevent]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct EscrowReleasedEvent {
+    #[topic]
+    pub user: Address,
+    pub task_id: u64,
+    pub amount: i128,
+}
+
+#[contractevent]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct EscrowRefundedEvent {
+    #[topic]
+    pub creator: Address,
+    pub task_id: u64,
+    pub amount: i128,
+}
+
+fn refund_remaining_escrow(e: &Env, task: &Task) {
+    let remaining = storage::read_task_escrow(e, task.id);
+    if remaining > 0 {
+        let token_addr = storage::read_escrow_token(e)
+            .expect("registry: escrow token not configured");
+        storage::write_task_escrow(e, task.id, 0);
+        let client = token::Client::new(e, &token_addr);
+        client.transfer(&e.current_contract_address(), &task.creator, &remaining);
+        EscrowRefundedEvent {
+            creator: task.creator.clone(),
+            task_id: task.id,
+            amount: remaining,
+        }
+        .publish(e);
+    }
 }
 
 #[contract]
@@ -381,6 +425,7 @@ impl RegistryContract {
 
         task.status = TaskStatus::Expired;
         storage::write_task(&e, &task);
+        refund_remaining_escrow(&e, &task);
     }
 
     /// Persists an active task as expired after its deadline has passed.
@@ -417,6 +462,7 @@ impl RegistryContract {
 
         task.status = TaskStatus::Expired;
         storage::write_task(&e, &task);
+        refund_remaining_escrow(&e, &task);
 
         TaskExpiredEvent { task_id }.publish(&e);
     }
@@ -510,6 +556,7 @@ impl RegistryContract {
 
         task.status = TaskStatus::Cancelled;
         storage::write_task(&e, &task);
+        refund_remaining_escrow(&e, &task);
 
         TaskCancelledEvent {
             creator: task.creator,
@@ -550,6 +597,7 @@ impl RegistryContract {
 
         task.status = TaskStatus::Cancelled;
         storage::write_task(&e, &task);
+        refund_remaining_escrow(&e, &task);
 
         TaskCancelledEvent {
             creator: task.creator,
@@ -740,6 +788,134 @@ impl RegistryContract {
     pub fn transfer_admin(e: Env, current_admin: Address, new_admin: Address) {
         storage::extend_instance_ttl(&e);
         Self::propose_admin(e, current_admin, new_admin);
+    }
+
+    /// Configures the Stellar Asset Contract (e.g. USDC SAC) used for task escrow.
+    pub fn set_escrow_token(e: Env, caller: Address, token: Address) {
+        storage::extend_instance_ttl(&e);
+        caller.require_auth();
+        access::require_admin(&e, &caller);
+        storage::write_escrow_token(&e, &token);
+    }
+
+    /// Configures the reward-engine contract authorized to release escrowed funds.
+    pub fn set_reward_engine(e: Env, caller: Address, engine: Address) {
+        storage::extend_instance_ttl(&e);
+        caller.require_auth();
+        access::require_admin(&e, &caller);
+        storage::write_reward_engine(&e, &engine);
+    }
+
+    /// Returns the remaining escrowed token balance for a task (0 if non-escrowed or depleted).
+    pub fn escrow_balance(e: Env, task_id: u64) -> i128 {
+        storage::extend_instance_ttl(&e);
+        storage::read_task_escrow(&e, task_id)
+    }
+
+    /// Creates a task and locks `reward_amount * max_completions` of the configured
+    /// escrow token (e.g., USDC SAC) from `creator` into the registry contract.
+    pub fn create_escrowed_task(
+        e: Env,
+        creator: Address,
+        task_type: String,
+        location_hash: BytesN<32>,
+        reward_amount: i128,
+        max_completions: u32,
+        expires_at: u64,
+    ) -> u64 {
+        storage::extend_instance_ttl(&e);
+        creator.require_auth();
+        access::require_sponsor(&e, &creator);
+
+        let token_addr =
+            storage::read_escrow_token(&e).expect("registry: escrow token not configured");
+
+        if task_type.is_empty() {
+            panic!("registry: task type must not be empty");
+        }
+        if reward_amount <= 0 {
+            panic!("registry: reward must be positive");
+        }
+        if max_completions == 0 {
+            panic!("registry: max completions must be positive");
+        }
+        if expires_at <= e.ledger().timestamp() {
+            panic!("registry: expiry must be in the future");
+        }
+
+        let total_escrow = reward_amount
+            .checked_mul(max_completions as i128)
+            .expect("registry: escrow overflow");
+
+        let client = token::Client::new(&e, &token_addr);
+        client.transfer(&creator, &e.current_contract_address(), &total_escrow);
+
+        let task_id = storage::next_task_id(&e);
+        let task = Task {
+            id: task_id,
+            creator: creator.clone(),
+            task_type,
+            location_hash,
+            reward_amount,
+            max_completions,
+            completions: 0,
+            status: TaskStatus::Active,
+            created_at: e.ledger().timestamp(),
+            expires_at,
+        };
+
+        storage::write_task(&e, &task);
+        storage::write_task_escrow(&e, task_id, total_escrow);
+        storage::push_creator_task(&e, &creator, task_id);
+
+        TaskCreatedEvent {
+            creator: creator.clone(),
+            task_id,
+        }
+        .publish(&e);
+        EscrowDepositedEvent {
+            creator,
+            task_id,
+            amount: total_escrow,
+        }
+        .publish(&e);
+
+        task_id
+    }
+
+    /// Releases `amount` from a task's escrow to `user`. Only callable by the
+    /// configured `reward_engine` or `admin`.
+    pub fn release_escrow(e: Env, caller: Address, task_id: u64, user: Address, amount: i128) {
+        storage::extend_instance_ttl(&e);
+        caller.require_auth();
+
+        let admin = storage::read_admin(&e);
+        let engine = storage::read_reward_engine(&e);
+        if caller != admin && Some(caller.clone()) != engine {
+            panic!("registry: unauthorized escrow release");
+        }
+        if amount <= 0 {
+            panic!("registry: release amount must be positive");
+        }
+
+        let current = storage::read_task_escrow(&e, task_id);
+        if current < amount {
+            panic!("registry: insufficient task escrow");
+        }
+
+        let token_addr =
+            storage::read_escrow_token(&e).expect("registry: escrow token not configured");
+        storage::write_task_escrow(&e, task_id, current - amount);
+
+        let client = token::Client::new(&e, &token_addr);
+        client.transfer(&e.current_contract_address(), &user, &amount);
+
+        EscrowReleasedEvent {
+            user,
+            task_id,
+            amount,
+        }
+        .publish(&e);
     }
 }
 

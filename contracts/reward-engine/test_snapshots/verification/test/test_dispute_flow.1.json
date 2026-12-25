@@ -49,7 +49,7 @@
                   "string": "tree-planting"
                 },
                 {
-                  "bytes": "0ef7d74bd1a9ebe198d74460f931fcea99cc28625e4cb2cbc5530c34914c9efe"
+                  "bytes": "232b23ab8fa51347d0d313776e6930c537fb48675738ce84aae70f7e2767baac"
                 },
                 {
                   "i128": "1000"
@@ -433,7 +433,7 @@
                       "symbol": "location_hash"
                     },
                     "val": {
-                      "bytes": "0ef7d74bd1a9ebe198d74460f931fcea99cc28625e4cb2cbc5530c34914c9efe"
+                      "bytes": "232b23ab8fa51347d0d313776e6930c537fb48675738ce84aae70f7e2767baac"
                     }
                   },
                   {

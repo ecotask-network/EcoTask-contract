@@ -114,6 +114,9 @@ pub enum DataKey {
     UserCooldown,
     LastRewardLedger(Address),
     PendingAdmin,
+    ApprovalQuorum,
+    ProofAttestation(u64, Address, Address),
+    ProofAttestationCount(u64, Address),
 }
 
 /// Writes the admin address to instance storage.
@@ -823,4 +826,43 @@ pub fn extend_instance_ttl(e: &Env) {
     e.storage()
         .instance()
         .extend_ttl(INSTANCE_TTL_THRESHOLD, INSTANCE_TTL_EXTEND_TO);
+}
+
+pub fn write_approval_quorum(e: &Env, quorum: u32) {
+    e.storage().instance().set(&DataKey::ApprovalQuorum, &quorum);
+}
+
+pub fn read_approval_quorum(e: &Env) -> u32 {
+    e.storage()
+        .instance()
+        .get(&DataKey::ApprovalQuorum)
+        .unwrap_or(1)
+}
+
+pub fn has_attested(e: &Env, task_id: u64, user: &Address, oracle: &Address) -> bool {
+    let key = DataKey::ProofAttestation(task_id, user.clone(), oracle.clone());
+    e.storage().persistent().get(&key).unwrap_or(false)
+}
+
+pub fn record_attestation(e: &Env, task_id: u64, user: &Address, oracle: &Address) -> u32 {
+    let key = DataKey::ProofAttestation(task_id, user.clone(), oracle.clone());
+    e.storage().persistent().set(&key, &true);
+    e.storage()
+        .persistent()
+        .extend_ttl(&key, PERSISTENT_TTL_THRESHOLD, PERSISTENT_TTL_EXTEND_TO);
+
+    let count_key = DataKey::ProofAttestationCount(task_id, user.clone());
+    let next = e.storage().persistent().get(&count_key).unwrap_or(0u32) + 1;
+    e.storage().persistent().set(&count_key, &next);
+    e.storage().persistent().extend_ttl(
+        &count_key,
+        PERSISTENT_TTL_THRESHOLD,
+        PERSISTENT_TTL_EXTEND_TO,
+    );
+    next
+}
+
+pub fn read_attestation_count(e: &Env, task_id: u64, user: &Address) -> u32 {
+    let count_key = DataKey::ProofAttestationCount(task_id, user.clone());
+    e.storage().persistent().get(&count_key).unwrap_or(0)
 }

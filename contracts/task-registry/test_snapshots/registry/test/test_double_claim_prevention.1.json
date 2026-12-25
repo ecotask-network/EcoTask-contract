@@ -23,7 +23,7 @@
                   "string": "ocean-cleanup"
                 },
                 {
-                  "bytes": "8480e3361cfd31d321ba9d466d6a4178d2d12f0f9793e1cf3eeb075ac5cb2574"
+                  "bytes": "640ba9dd9c3cb8275dc2a489af359e561ced0bcf4b272cb46fc61368dc0dad19"
                 },
                 {
                   "i128": "1000"
@@ -270,7 +270,7 @@
                       "symbol": "location_hash"
                     },
                     "val": {
-                      "bytes": "8480e3361cfd31d321ba9d466d6a4178d2d12f0f9793e1cf3eeb075ac5cb2574"
+                      "bytes": "640ba9dd9c3cb8275dc2a489af359e561ced0bcf4b272cb46fc61368dc0dad19"
                     }
                   },
                   {

@@ -23,7 +23,7 @@
                   "string": "trash-collection"
                 },
                 {
-                  "bytes": "6dfd7dbc2379b8437ed6f0cb713b53846b76f14cf5ef39116fba2e62cf621d9f"
+                  "bytes": "e698744d52b141b343a8f4d5bddb098e49395fc3856bf79d080811567bce5fff"
                 },
                 {
                   "i128": "1000"
@@ -271,7 +271,7 @@
                       "symbol": "location_hash"
                     },
                     "val": {
-                      "bytes": "6dfd7dbc2379b8437ed6f0cb713b53846b76f14cf5ef39116fba2e62cf621d9f"
+                      "bytes": "e698744d52b141b343a8f4d5bddb098e49395fc3856bf79d080811567bce5fff"
                     }
                   },
                   {

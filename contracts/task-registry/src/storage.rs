@@ -46,6 +46,9 @@ pub enum DataKey {
     /// Index is in range `0 .. CreatorTaskCount(creator)`.
     CreatorTask(Address, u64),
     PendingAdmin,
+    EscrowToken,
+    RewardEngine,
+    TaskEscrow(u64),
 }
 
 /// Writes a task to persistent storage.
@@ -316,4 +319,41 @@ pub fn read_creator_tasks_paged(e: &Env, creator: &Address, offset: u64, limit: 
     }
 
     result
+}
+
+pub fn write_escrow_token(e: &Env, token: &Address) {
+    e.storage().instance().set(&DataKey::EscrowToken, token);
+}
+
+pub fn read_escrow_token(e: &Env) -> Option<Address> {
+    e.storage().instance().get(&DataKey::EscrowToken)
+}
+
+pub fn write_reward_engine(e: &Env, engine: &Address) {
+    e.storage().instance().set(&DataKey::RewardEngine, engine);
+}
+
+pub fn read_reward_engine(e: &Env) -> Option<Address> {
+    e.storage().instance().get(&DataKey::RewardEngine)
+}
+
+pub fn write_task_escrow(e: &Env, task_id: u64, amount: i128) {
+    let key = DataKey::TaskEscrow(task_id);
+    if amount == 0 {
+        e.storage().persistent().remove(&key);
+    } else {
+        e.storage().persistent().set(&key, &amount);
+        e.storage().persistent().extend_ttl(
+            &key,
+            PERSISTENT_TTL_THRESHOLD,
+            PERSISTENT_TTL_EXTEND_TO,
+        );
+    }
+}
+
+pub fn read_task_escrow(e: &Env, task_id: u64) -> i128 {
+    e.storage()
+        .persistent()
+        .get(&DataKey::TaskEscrow(task_id))
+        .unwrap_or(0)
 }
