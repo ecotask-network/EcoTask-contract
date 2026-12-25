@@ -134,6 +134,11 @@ Created (Active) ──► Completed  (all slots filled)
 | `add_sponsor(caller, sponsor)` | admin | Grant sponsor privileges to an address |
 | `remove_sponsor(caller, sponsor)` | admin | Revoke sponsor privileges |
 | `create_task(creator, task_type, location_hash, reward_amount, max_completions, expires_at) → u64` | creator (sponsor/admin) | Create a new task, returns task_id |
+| `create_escrowed_task(creator, task_type, location_hash, reward_amount, max_completions, expires_at) → u64` | creator (sponsor/admin) | Create a task and lock `reward_amount * max_completions` of the configured escrow token (e.g. USDC SAC) |
+| `set_escrow_token(caller, token)` | admin | Configure the Stellar Asset Contract used for task escrow |
+| `set_reward_engine(caller, engine)` | admin | Authorize the `reward-engine` contract to release escrowed funds |
+| `escrow_balance(task_id) → i128` | — | Read remaining escrowed token balance for a task |
+| `release_escrow(caller, task_id, user, amount)` | reward_engine or admin | Release escrowed reward funds to `user` |
 | `get_task(task_id) → Task` | — | Fetch full task details |
 | `complete_task(caller, task_id, user)` | caller (sponsor/admin) | Mark a task as completed for a user |
 | `expire_task(caller, task_id)` | admin | Force-expire an active task |
@@ -193,7 +198,11 @@ Submitted (Pending) ──► Approved (mints ECO)
 |----------|------|-------------|
 | `initialize(admin, token, registry, oracle)` | — | Deploy once, sets all addresses. Admin and oracle must differ. |
 | `submit_proof(oracle, user, task_id, proof_cid)` | oracle | Submit an IPFS proof CID for verification |
-| `approve_proof(oracle, user, task_id, reward_amount)` | oracle | Approve a proof and mint ECO reward |
+| `approve_proof(oracle, user, task_id, reward_amount)` | oracle | Approve a proof (when quorum == 1) and release escrow or mint ECO |
+| `attest_proof(oracle, user, task_id, reward_amount)` | oracle | Record an oracle attestation; releases escrow or mints ECO once `approval_quorum` is met |
+| `set_approval_quorum(caller, quorum)` | admin | Set number of distinct oracle attestations required for payout (default: 1) |
+| `approval_quorum() → u32` | — | Read current approval quorum |
+| `attestation_count(task_id, user) → u32` | — | Read current attestation count for `(task_id, user)` |
 | `reject_proof(oracle, user, task_id)` | oracle | Reject a proof (no payout) |
 | `add_oracle(caller, new_oracle)` | admin | Register an additional oracle |
 | `remove_oracle(caller, oracle)` | admin | Remove an oracle (last one cannot be removed) |
