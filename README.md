@@ -45,7 +45,7 @@ EcoTask is a platform that rewards people for verified environmental actions —
 
 **The problem:** Environmental rewards programmes today are opaque, slow, and controlled by intermediaries. Participants don't know if their impact is real, and funds disappear into administrative overhead.
 
-**The solution:** Put the entire reward pipeline on-chain. Tasks are defined with transparent parameters. Proofs are verified by a trusted oracle. Rewards are minted automatically when verification passes. No middleman, no delays, no corruption.
+**The solution:** Put the entire reward pipeline on-chain. Tasks are defined with transparent parameters and optional upfront USDC/SAC escrow. Proofs are attested by an M-of-N oracle quorum. Escrowed USDC is released (or ECO minted for non-escrowed tasks) automatically when verification passes. No middleman, no delays, no corruption.
 
 **What this repo contains:**
 
@@ -58,15 +58,15 @@ EcoTask is a platform that rewards people for verified environmental actions —
 ## How It Works
 
 ```
-1. Admin creates a task (e.g. "plant 10 trees", reward: 500 ECO)
+1. Sponsor creates a task (optionally locking `reward_amount * max_completions` USDC via `create_escrowed_task`)
 2. A user performs the action off-chain and submits proof (IPFS CID)
-3. The oracle verifies the proof against the stored hash
-4. On approval, the reward engine:
+3. Registered oracles verify the proof and submit `attest_proof`
+4. Once `approval_quorum` is met, the reward engine:
    a. Validates the task is active and not expired
    b. Validates the reward doesn't exceed the task's declared budget
    c. Calls the registry to mark the task as completed
-   d. Calls the token contract to mint ECO to the user's wallet
-5. The user receives ECO tokens — fully on-chain, fully auditable
+   d. Releases escrowed USDC from `task-registry` (or mints ECO for non-escrowed tasks) to the user's wallet
+5. The user receives USDC/ECO — fully on-chain, fully auditable
 ```
 
 ---
@@ -181,15 +181,15 @@ pub struct Task {
 
 ### 3. `reward-engine`
 
-The verification and payout engine. Receives proof from the off-chain oracle, validates it against the registry, and triggers token minting on success.
+The verification and payout engine. Receives proof from off-chain oracles, enforces M-of-N attestation quorum, validates against the registry, and releases escrowed USDC or mints ECO on success.
 
 **Proof lifecycle:**
 
 ```
-Submitted (Pending) ──► Approved (mints ECO)
+Submitted (Pending) ──► Attested (quorum met) ──► Approved (releases escrow / mints ECO)
          │
          ├──► Rejected (no payout)
-         └──► Disputed ──► Resolved (approve → mint / reject → no payout)
+         └──► Disputed ──► Resolved (approve → payout / reject → no payout)
 ```
 
 **Functions:**
@@ -297,8 +297,8 @@ The system has four distinct roles. Separation of duties prevents any single par
 **Cross-contract calls:**
 - `reward-engine` calls `task-registry.get_task()` to validate task status before payout
 - `reward-engine` calls `task-registry.complete_task()` to mark completion
-- `reward-engine` calls `eco-token.mint()` to issue reward tokens
-- All calls are authenticated: the reward engine must be registered as a sponsor in the registry, and as the minter in the token contract
+- `reward-engine` calls `task-registry.release_escrow()` for escrowed USDC tasks, or `eco-token.mint()` for non-escrowed ECO tasks
+- All calls are authenticated: the reward engine must be registered as a sponsor and `reward_engine` in the registry, and as the minter in the token contract
 
 ---
 
