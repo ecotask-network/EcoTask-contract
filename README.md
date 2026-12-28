@@ -134,7 +134,12 @@ Created (Active) ──► Completed  (all slots filled)
 | `add_sponsor(caller, sponsor)` | admin | Grant sponsor privileges to an address |
 | `remove_sponsor(caller, sponsor)` | admin | Revoke sponsor privileges |
 | `create_task(creator, task_type, location_hash, reward_amount, max_completions, expires_at) → u64` | creator (sponsor/admin) | Create a new task, returns task_id |
-| `create_escrowed_task(creator, task_type, location_hash, reward_amount, max_completions, expires_at) → u64` | creator (sponsor/admin) | Create a task and lock `reward_amount * max_completions` of the configured escrow token (e.g. USDC SAC) |
+| `create_escrowed_task(creator, task_type, location_hash, reward_amount, max_completions, expires_at) → u64` | creator (sponsor/admin) | Create a task and lock `reward_amount * max_completions` of the default escrow token (e.g. USDC SAC) |
+| `create_escrowed_task_with_token(creator, token, task_type, location_hash, reward_amount, max_completions, expires_at) → u64` | creator (sponsor/admin) | Create a task and lock `reward_amount * max_completions` of any allowlisted escrow token (e.g. USDC, EURC, PYUSD, USDT0) |
+| `add_escrow_token(caller, token)` | admin | Add a stablecoin/SAC token to the escrow allowlist |
+| `remove_escrow_token(caller, token)` | admin | Remove a token from the escrow allowlist |
+| `is_escrow_token_allowed(token) → bool` | — | Check if a token is allowlisted for new escrowed tasks |
+| `task_escrow_token(task_id) → Option<Address>` | — | Read the escrow token locked for a specific task |
 | `set_escrow_token(caller, token)` | admin | Configure the Stellar Asset Contract used for task escrow |
 | `set_reward_engine(caller, engine)` | admin | Authorize the `reward-engine` contract to release escrowed funds |
 | `escrow_balance(task_id) → i128` | — | Read remaining escrowed token balance for a task |
@@ -198,6 +203,9 @@ Submitted (Pending) ──► Attested (quorum met) ──► Approved (releases
 |----------|------|-------------|
 | `initialize(admin, token, registry, oracle)` | — | Deploy once, sets all addresses. Admin and oracle must differ. |
 | `submit_proof(oracle, user, task_id, proof_cid)` | oracle | Submit an IPFS proof CID for verification |
+| `submit_zk_proof(oracle, user, task_id, proof_cid, proof_bytes, public_inputs)` | oracle | Verify a ZK geofence proof via the configured verifier contract and submit it |
+| `set_zk_verifier(caller, verifier)` | admin | Configure the on-chain ZK verifier contract (e.g. Noir / RISC Zero) |
+| `zk_verifier() → Option<Address>` | — | Read the configured ZK verifier contract address |
 | `approve_proof(oracle, user, task_id, reward_amount)` | oracle | Approve a proof (when quorum == 1) and release escrow or mint ECO |
 | `attest_proof(oracle, user, task_id, reward_amount)` | oracle | Record an oracle attestation; releases escrow or mints ECO once `approval_quorum` is met |
 | `set_approval_quorum(caller, quorum)` | admin | Set number of distinct oracle attestations required for payout (default: 1) |
@@ -479,8 +487,8 @@ Integration tests in `tests/reward_integration_test.rs` deploy all three contrac
 | Contract | Testnet Contract ID |
 |----------|---------------------|
 | `eco-token` | `CARM7DGC5IUL75YKM4DTAVOE43RNAA6U4GSKJADUHP2HNYDW4TXODCNA` |
-| `task-registry` | `CA5WMPAUBXFLS2PUGEBJGLUY6POKWFD2SKJR36BL7IBNEI7SBVFTZALQ` |
-| `reward-engine` | `CB5MTYYTNLHFU2V65CRRNWWL2HU5PV2KXYZ3VV4IE3EJP5XG6KWAG5JF` |
+| `task-registry` | `CBJ533C3QGYLNJFVSI4MDTPQ5LWDJQ75DY2F5GAOJVFO62W4FRDZA4LH` |
+| `reward-engine` | `CCJ6IDXD4K4H2XDZWOJALRIM2K7YULLD5Q56JD5EFQ2KFGNLWFM25HOP` |
 
 ### Prerequisites
 
