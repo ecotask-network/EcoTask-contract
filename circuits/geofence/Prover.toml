@@ -1,0 +1,10 @@
+# Example witness inputs (private worker coords stay off-chain!)
+worker_lat = "96525400"
+worker_lng = "183379200"
+captured_at = "1700001000"
+
+center_lat = "96524400"
+center_lng = "183379200"
+max_dist_sq = "5062500"
+window_start = "1700000000"
+window_end = "1700003600"

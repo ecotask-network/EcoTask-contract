@@ -1,0 +1,7 @@
+[package]
+name = "ecotask_geofence"
+type = "bin"
+authors = ["EcoTask Network"]
+compiler_version = ">=1.0.0"
+
+[dependencies]
