@@ -1,7 +1,8 @@
 use crate::storage;
 use ecotask_types::{Task, TaskStatus};
 use soroban_sdk::{
-    contract, contractevent, contractimpl, vec, Address, BytesN, Env, IntoVal, String, Symbol, Val,
+    contract, contractevent, contractimpl, vec, Address, Bytes, BytesN, Env, IntoVal, String,
+    Symbol, Val,
 };
 pub use storage::{Verification, VerificationStatus};
 
@@ -125,6 +126,16 @@ pub struct ProofAttestedEvent {
     pub task_id: u64,
     pub count: u32,
     pub quorum: u32,
+}
+
+#[contractevent]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct ZkProofVerifiedEvent {
+    #[topic]
+    pub oracle: Address,
+    #[topic]
+    pub user: Address,
+    pub task_id: u64,
 }
 
 #[contractevent]
@@ -721,6 +732,101 @@ impl RewardEngine {
         storage::push_verification_key(&e, task_id, &user);
         storage::push_user_verification_key(&e, &user, task_id);
 
+        ProofSubmittedEvent {
+            oracle,
+            user,
+            task_id,
+        }
+        .publish(&e);
+    }
+
+    /// Configures an on-chain ZK proof verifier contract (e.g., Noir or RISC Zero)
+    /// used by `submit_zk_proof` to verify privacy-preserving geofence proofs.
+    pub fn set_zk_verifier(e: Env, caller: Address, verifier: Address) {
+        storage::extend_instance_ttl(&e);
+        caller.require_auth();
+        require_admin(&e, &caller);
+        storage::write_zk_verifier(&e, &verifier);
+    }
+
+    /// Returns the configured ZK proof verifier contract address, if any.
+    pub fn zk_verifier(e: Env) -> Option<Address> {
+        storage::extend_instance_ttl(&e);
+        storage::read_zk_verifier(&e)
+    }
+
+    /// Submits a proof backed by a ZK proof (e.g., proving GPS coordinates are inside
+    /// a task geofence without revealing exact location). Calls `verifier.verify(proof, public_inputs)`
+    /// cross-contract before recording the pending verification.
+    pub fn submit_zk_proof(
+        e: Env,
+        oracle: Address,
+        user: Address,
+        task_id: u64,
+        proof_cid: String,
+        proof_bytes: Bytes,
+        public_inputs: Bytes,
+    ) {
+        storage::extend_instance_ttl(&e);
+        require_not_paused(&e);
+        oracle.require_auth();
+        require_oracle(&e, &oracle);
+
+        let verifier = storage::read_zk_verifier(&e).expect("engine: zk verifier not configured");
+        let is_valid: bool = e.invoke_contract(
+            &verifier,
+            &Symbol::new(&e, "verify"),
+            vec![&e, proof_bytes.into_val(&e), public_inputs.into_val(&e)],
+        );
+        if !is_valid {
+            panic!("engine: invalid zk proof");
+        }
+
+        if proof_cid.is_empty() {
+            panic!("engine: proof cid must not be empty");
+        }
+        if proof_cid.len() > MAX_CID_LEN {
+            panic!("engine: proof cid too long");
+        }
+        if storage::read_verification(&e, task_id, &user).is_some() {
+            panic!("engine: proof already submitted");
+        }
+
+        let cid_hash = e.crypto().sha256(&proof_cid.to_bytes()).to_bytes();
+        if storage::read_cid_index(&e, &cid_hash).is_some() {
+            panic!("engine: proof cid already submitted");
+        }
+
+        let verification = Verification {
+            task_id,
+            user: user.clone(),
+            proof_cid,
+            reward_amount: 0,
+            status: VerificationStatus::Pending,
+            submitted_at: e.ledger().timestamp(),
+            resolved_at: None,
+            oracle: oracle.clone(),
+            seq: storage::next_verification_seq(&e),
+        };
+
+        storage::write_verification(&e, task_id, &user, &verification);
+        storage::write_cid_index(
+            &e,
+            &cid_hash,
+            &storage::VerificationKey {
+                task_id,
+                user: user.clone(),
+            },
+        );
+        storage::push_verification_key(&e, task_id, &user);
+        storage::push_user_verification_key(&e, &user, task_id);
+
+        ZkProofVerifiedEvent {
+            oracle: oracle.clone(),
+            user: user.clone(),
+            task_id,
+        }
+        .publish(&e);
         ProofSubmittedEvent {
             oracle,
             user,

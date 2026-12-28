@@ -117,6 +117,7 @@ pub enum DataKey {
     ApprovalQuorum,
     ProofAttestation(u64, Address, Address),
     ProofAttestationCount(u64, Address),
+    ZkVerifier,
 }
 
 /// Writes the admin address to instance storage.
@@ -867,4 +868,12 @@ pub fn record_attestation(e: &Env, task_id: u64, user: &Address, oracle: &Addres
 pub fn read_attestation_count(e: &Env, task_id: u64, user: &Address) -> u32 {
     let count_key = DataKey::ProofAttestationCount(task_id, user.clone());
     e.storage().persistent().get(&count_key).unwrap_or(0)
+}
+
+pub fn write_zk_verifier(e: &Env, verifier: &Address) {
+    e.storage().instance().set(&DataKey::ZkVerifier, verifier);
+}
+
+pub fn read_zk_verifier(e: &Env) -> Option<Address> {
+    e.storage().instance().get(&DataKey::ZkVerifier)
 }

@@ -49,6 +49,8 @@ pub enum DataKey {
     EscrowToken,
     RewardEngine,
     TaskEscrow(u64),
+    AllowedEscrowToken(Address),
+    TaskEscrowToken(u64),
 }
 
 /// Writes a task to persistent storage.
@@ -356,4 +358,34 @@ pub fn read_task_escrow(e: &Env, task_id: u64) -> i128 {
         .persistent()
         .get(&DataKey::TaskEscrow(task_id))
         .unwrap_or(0)
+}
+
+pub fn set_escrow_token_allowed(e: &Env, token: &Address, allowed: bool) {
+    let key = DataKey::AllowedEscrowToken(token.clone());
+    if allowed {
+        e.storage().instance().set(&key, &true);
+    } else {
+        e.storage().instance().remove(&key);
+    }
+}
+
+pub fn is_escrow_token_allowed(e: &Env, token: &Address) -> bool {
+    e.storage()
+        .instance()
+        .get(&DataKey::AllowedEscrowToken(token.clone()))
+        .unwrap_or(false)
+}
+
+pub fn write_task_escrow_token(e: &Env, task_id: u64, token: &Address) {
+    let key = DataKey::TaskEscrowToken(task_id);
+    e.storage().persistent().set(&key, token);
+    e.storage()
+        .persistent()
+        .extend_ttl(&key, PERSISTENT_TTL_THRESHOLD, PERSISTENT_TTL_EXTEND_TO);
+}
+
+pub fn read_task_escrow_token(e: &Env, task_id: u64) -> Option<Address> {
+    e.storage()
+        .persistent()
+        .get(&DataKey::TaskEscrowToken(task_id))
 }

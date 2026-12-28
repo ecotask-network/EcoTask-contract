@@ -1,0 +1,21 @@
+[registry]
+name = "ecotask-contracts"
+version = "0.2.0"
+license = "MIT"
+repository = "https://github.com/ecotask-network/EcoTask-contract"
+description = "Soroban smart contracts for EcoTask: multi-stablecoin task escrow, M-of-N oracle quorum, ZK geofence verifier hook, and SEP-41 ECO token."
+
+[[contracts]]
+name = "eco-token"
+wasm = "target/wasm32v1-none/release/eco_token.wasm"
+standards = ["SEP-0041"]
+
+[[contracts]]
+name = "task-registry"
+wasm = "target/wasm32v1-none/release/task_registry.wasm"
+features = ["multi-stablecoin-escrow", "permissionless-expiry", "two-step-admin"]
+
+[[contracts]]
+name = "reward-engine"
+wasm = "target/wasm32v1-none/release/reward_engine.wasm"
+features = ["m-of-n-oracle-quorum", "zk-verifier-hook", "dispute-resolution", "pause"]

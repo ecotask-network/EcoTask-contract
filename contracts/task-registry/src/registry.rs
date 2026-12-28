@@ -98,11 +98,16 @@ pub struct EscrowRefundedEvent {
     pub amount: i128,
 }
 
+fn resolve_task_escrow_token(e: &Env, task_id: u64) -> Address {
+    storage::read_task_escrow_token(e, task_id)
+        .or_else(|| storage::read_escrow_token(e))
+        .expect("registry: escrow token not configured")
+}
+
 fn refund_remaining_escrow(e: &Env, task: &Task) {
     let remaining = storage::read_task_escrow(e, task.id);
     if remaining > 0 {
-        let token_addr =
-            storage::read_escrow_token(e).expect("registry: escrow token not configured");
+        let token_addr = resolve_task_escrow_token(e, task.id);
         storage::write_task_escrow(e, task.id, 0);
         let client = token::Client::new(e, &token_addr);
         client.transfer(&e.current_contract_address(), &task.creator, &remaining);
@@ -790,12 +795,42 @@ impl RegistryContract {
         Self::propose_admin(e, current_admin, new_admin);
     }
 
-    /// Configures the Stellar Asset Contract (e.g. USDC SAC) used for task escrow.
+    /// Configures the default Stellar Asset Contract (e.g. USDC SAC) used for task escrow
+    /// and adds it to the escrow token allowlist.
     pub fn set_escrow_token(e: Env, caller: Address, token: Address) {
         storage::extend_instance_ttl(&e);
         caller.require_auth();
         access::require_admin(&e, &caller);
         storage::write_escrow_token(&e, &token);
+        storage::set_escrow_token_allowed(&e, &token, true);
+    }
+
+    /// Adds a stablecoin / SAC token (e.g., USDC, EURC, PYUSD, USDT0) to the escrow allowlist.
+    pub fn add_escrow_token(e: Env, caller: Address, token: Address) {
+        storage::extend_instance_ttl(&e);
+        caller.require_auth();
+        access::require_admin(&e, &caller);
+        storage::set_escrow_token_allowed(&e, &token, true);
+    }
+
+    /// Removes a token from the escrow allowlist (existing escrowed tasks can still release/refund).
+    pub fn remove_escrow_token(e: Env, caller: Address, token: Address) {
+        storage::extend_instance_ttl(&e);
+        caller.require_auth();
+        access::require_admin(&e, &caller);
+        storage::set_escrow_token_allowed(&e, &token, false);
+    }
+
+    /// Returns whether a token is currently allowlisted for new escrowed tasks.
+    pub fn is_escrow_token_allowed(e: Env, token: Address) -> bool {
+        storage::extend_instance_ttl(&e);
+        storage::is_escrow_token_allowed(&e, &token)
+    }
+
+    /// Returns the escrow token contract used for a specific task, if set.
+    pub fn task_escrow_token(e: Env, task_id: u64) -> Option<Address> {
+        storage::extend_instance_ttl(&e);
+        storage::read_task_escrow_token(&e, task_id).or_else(|| storage::read_escrow_token(&e))
     }
 
     /// Configures the reward-engine contract authorized to release escrowed funds.
@@ -812,7 +847,7 @@ impl RegistryContract {
         storage::read_task_escrow(&e, task_id)
     }
 
-    /// Creates a task and locks `reward_amount * max_completions` of the configured
+    /// Creates a task and locks `reward_amount * max_completions` of the default
     /// escrow token (e.g., USDC SAC) from `creator` into the registry contract.
     pub fn create_escrowed_task(
         e: Env,
@@ -823,13 +858,40 @@ impl RegistryContract {
         max_completions: u32,
         expires_at: u64,
     ) -> u64 {
+        let token_addr =
+            storage::read_escrow_token(&e).expect("registry: escrow token not configured");
+        Self::create_escrowed_task_with_token(
+            e,
+            creator,
+            token_addr,
+            task_type,
+            location_hash,
+            reward_amount,
+            max_completions,
+            expires_at,
+        )
+    }
+
+    /// Creates a task and locks `reward_amount * max_completions` of an allowlisted
+    /// escrow token (e.g., USDC, EURC, PYUSD, USDT0) from `creator` into the registry.
+    #[allow(clippy::too_many_arguments)]
+    pub fn create_escrowed_task_with_token(
+        e: Env,
+        creator: Address,
+        token: Address,
+        task_type: String,
+        location_hash: BytesN<32>,
+        reward_amount: i128,
+        max_completions: u32,
+        expires_at: u64,
+    ) -> u64 {
         storage::extend_instance_ttl(&e);
         creator.require_auth();
         access::require_sponsor(&e, &creator);
 
-        let token_addr =
-            storage::read_escrow_token(&e).expect("registry: escrow token not configured");
-
+        if !storage::is_escrow_token_allowed(&e, &token) {
+            panic!("registry: escrow token not allowed");
+        }
         if task_type.is_empty() {
             panic!("registry: task type must not be empty");
         }
@@ -847,7 +909,7 @@ impl RegistryContract {
             .checked_mul(max_completions as i128)
             .expect("registry: escrow overflow");
 
-        let client = token::Client::new(&e, &token_addr);
+        let client = token::Client::new(&e, &token);
         client.transfer(&creator, e.current_contract_address(), &total_escrow);
 
         let task_id = storage::next_task_id(&e);
@@ -866,6 +928,7 @@ impl RegistryContract {
 
         storage::write_task(&e, &task);
         storage::write_task_escrow(&e, task_id, total_escrow);
+        storage::write_task_escrow_token(&e, task_id, &token);
         storage::push_creator_task(&e, &creator, task_id);
 
         TaskCreatedEvent {
@@ -903,8 +966,7 @@ impl RegistryContract {
             panic!("registry: insufficient task escrow");
         }
 
-        let token_addr =
-            storage::read_escrow_token(&e).expect("registry: escrow token not configured");
+        let token_addr = resolve_task_escrow_token(&e, task_id);
         storage::write_task_escrow(&e, task_id, current - amount);
 
         let client = token::Client::new(&e, &token_addr);
